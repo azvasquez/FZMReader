@@ -87,7 +87,6 @@ export function PDFViewer({ filePath }: Props) {
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || !sel.toString().trim()) return;
 
-    const quote = sel.toString().trim();
     const range = sel.getRangeAt(0);
     const rects = Array.from(range.getClientRects());
 
@@ -112,6 +111,45 @@ export function PDFViewer({ filePath }: Props) {
       width: r.width,
       height: r.height,
     }));
+
+    // Extract quote in visual reading order.
+    // pdfjs lays out spans in PDF content-stream order, not reading order.
+    // range.intersectsNode() can include spans that are DOM-between the selection
+    // endpoints but visually elsewhere (e.g. to the right). Instead, filter by
+    // visual overlap with the actual selection rects.
+    const textLayer = pageEl.querySelector(".textLayer");
+    const allSpans = textLayer
+      ? Array.from(textLayer.querySelectorAll<HTMLSpanElement>("span"))
+      : [];
+    const selectedSpans = allSpans.filter((s) => {
+      const sr = s.getBoundingClientRect();
+      return rects.some(
+        (r) => sr.left < r.right && sr.right > r.left && sr.top < r.bottom && sr.bottom > r.top
+      );
+    });
+    const sortedSpans = selectedSpans.sort((a, b) => {
+      const ra = a.getBoundingClientRect();
+      const rb = b.getBoundingClientRect();
+      const lineH = Math.min(ra.height, rb.height) * 0.5;
+      if (ra.top - rb.top > lineH) return 1;
+      if (rb.top - ra.top > lineH) return -1;
+      return ra.left - rb.left;
+    });
+    // Clip boundary spans using the Range API — handles multiple text nodes per span.
+    const spanText = (s: HTMLSpanElement): string => {
+      const r = document.createRange();
+      r.selectNodeContents(s);
+      if (range.compareBoundaryPoints(Range.START_TO_START, r) > 0)
+        r.setStart(range.startContainer, range.startOffset);
+      if (range.compareBoundaryPoints(Range.END_TO_END, r) < 0)
+        r.setEnd(range.endContainer, range.endOffset);
+      return r.toString();
+    };
+    const quote = sortedSpans.length > 0
+      ? sortedSpans.map(spanText).join("").trim()
+      : sel.toString().trim();
+
+    if (!quote) return;
 
     const lastRect = rects[rects.length - 1];
 
