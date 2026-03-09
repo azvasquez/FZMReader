@@ -3,7 +3,7 @@ import * as pdfjs from "pdfjs-dist";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { PDFPage } from "./PDFPage";
 import { useStore } from "../../store/useStore";
-import type { SelectionInfo, HighlightRect } from "../../types";
+import type { Annotation, SelectionInfo, HighlightRect } from "../../types";
 
 // Configure worker
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
@@ -21,7 +21,11 @@ export function PDFViewer({ filePath }: Props) {
   const [scale, setScale] = useState(1.2);
   const [currentPage, setCurrentPage] = useState(1);
   const containerRef = useRef<HTMLDivElement>(null);
-  const { annotations, setSelection, jumpToPage, setJumpToPage } = useStore();
+  const { annotations, setSelection, setEditingAnnotationId, jumpToPage, setJumpToPage } = useStore();
+
+  const handleClickAnnotation = useCallback((ann: Annotation) => {
+    setEditingAnnotationId(ann.id);
+  }, [setEditingAnnotationId]);
 
   useEffect(() => {
     let loadingTask: ReturnType<typeof pdfjs.getDocument> | null = null;
@@ -81,9 +85,7 @@ export function PDFViewer({ filePath }: Props) {
 
   const handleMouseUp = useCallback(() => {
     const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || !sel.toString().trim()) {
-      return;
-    }
+    if (!sel || sel.isCollapsed || !sel.toString().trim()) return;
 
     const quote = sel.toString().trim();
     const range = sel.getRangeAt(0);
@@ -99,7 +101,6 @@ export function PDFViewer({ filePath }: Props) {
       }
       node = node.parentElement;
     }
-
     if (!pageEl) return;
 
     const pageNum = Number(pageEl.dataset.page);
@@ -187,6 +188,7 @@ export function PDFViewer({ filePath }: Props) {
               pageNumber={pageNum}
               scale={scale}
               annotations={pageAnnotations(pageNum)}
+              onClickAnnotation={handleClickAnnotation}
             />
           ))}
       </div>
