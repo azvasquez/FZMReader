@@ -113,16 +113,18 @@ export function PDFViewer({ filePath }: Props) {
     }));
 
     // Extract quote in visual reading order.
-    // pdfjs lays out spans in PDF content-stream order, not reading order.
-    // range.intersectsNode() can include spans that are DOM-between the selection
-    // endpoints but visually elsewhere (e.g. to the right). Instead, filter by
-    // visual overlap with the actual selection rects.
+    // pdfjs lays out spans in PDF content-stream order, not reading order, so:
+    // - range.intersectsNode() alone includes DOM-between spans that are visually elsewhere
+    // - visual-overlap alone includes spans whose full text we'd incorrectly capture
+    // Combined filter: span must pass BOTH checks.
     const textLayer = pageEl.querySelector(".textLayer");
     const allSpans = textLayer
       ? Array.from(textLayer.querySelectorAll<HTMLSpanElement>("span"))
       : [];
     const selectedSpans = allSpans.filter((s) => {
+      if (!range.intersectsNode(s)) return false;
       const sr = s.getBoundingClientRect();
+      if (sr.width === 0 || sr.height === 0) return false;
       return rects.some(
         (r) => sr.left < r.right && sr.right > r.left && sr.top < r.bottom && sr.bottom > r.top
       );
@@ -135,13 +137,15 @@ export function PDFViewer({ filePath }: Props) {
       if (rb.top - ra.top > lineH) return -1;
       return ra.left - rb.left;
     });
-    // Clip boundary spans using the Range API — handles multiple text nodes per span.
+    // Clip boundary spans only when startContainer/endContainer is inside this span.
+    // Do NOT use compareBoundaryPoints for setStart/setEnd — that can make the range
+    // cross into sibling spans and pull in extra text.
     const spanText = (s: HTMLSpanElement): string => {
       const r = document.createRange();
       r.selectNodeContents(s);
-      if (range.compareBoundaryPoints(Range.START_TO_START, r) > 0)
+      if (s.contains(range.startContainer))
         r.setStart(range.startContainer, range.startOffset);
-      if (range.compareBoundaryPoints(Range.END_TO_END, r) < 0)
+      if (s.contains(range.endContainer))
         r.setEnd(range.endContainer, range.endOffset);
       return r.toString();
     };
